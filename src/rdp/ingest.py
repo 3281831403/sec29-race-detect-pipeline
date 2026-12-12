@@ -15,6 +15,9 @@ from . import Tally, OUTCOMES
 _GROUP = re.compile(r"^lane-[0-9]{2}$")
 _ITEM = re.compile(r"^acct:[a-z]{3,8}$")
 
+_DELTA_MIN = 1
+_DELTA_MAX = 64
+
 
 def read(lines, tally=None):
     """Split raw lines into records; returns ``(records, refused)``."""
@@ -27,7 +30,7 @@ def read(lines, tally=None):
 
     for line in lines:
         tally.charge(1)
-        parts = line.strip().split("\t")[:4]
+        parts = line.strip().split("\t")
         if len(parts) != 4:
             refuse("bad_shape")
             continue
@@ -42,6 +45,9 @@ def read(lines, tally=None):
             refuse("bad_delta")
             continue
         metric = int(metric_text)
+        if metric < _DELTA_MIN or metric > _DELTA_MAX:
+            refuse("bad_delta")
+            continue
         if flag not in OUTCOMES:
             refuse("bad_outcome")
             continue

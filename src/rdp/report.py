@@ -2,8 +2,8 @@
 
 Eleven fixed keys and nothing else: what was taken, what was refused and why,
 how many lane values the batch covers, the two store counters, the busiest
-lane values and a version.  The text form is the same document with sorted
-keys.
+lane values (at most three) and a version.  The text form is the same document
+with sorted keys.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ def _busiest(index):
             continue
         name = record["lane"]
         counts[name] = counts.get(name, 0) + 1
-    return sorted(counts, key=lambda name: (-counts[name], name))
+    return sorted(counts, key=lambda name: (-counts[name], name))[:3]
 
 
 def build(state):
@@ -26,15 +26,18 @@ def build(state):
     stats = state["stats"]
     store = state["memo"].stats()
     index = state["index"]
+    reasons = stats.get("reject_reasons", {})
+    rejected = int(stats.get("rejected", 0)) or sum(reasons.values())
     return {
         "accepted": int(stats.get("accepted", 0)),
-        "rejected": int(stats.get("rejected", 0)),
-        "reject_reasons": dict(sorted(stats.get("reject_reasons", {}).items())),
+        "rejected": rejected,
+        "reject_reasons": dict(sorted(reasons.items())),
         "records": int(stats.get("accepted", 0)),
         "lanes": len(index["keys"]),
         "requests": int(stats.get("requests", 0)),
-        "served": int(stats.get("requests", 0)),
+        "served": int(stats.get("served", 0)),
         "store_hits": int(store["hits"]),
+        "store_misses": int(store["misses"]),
         "busiest_lanes": _busiest(index),
         "version": "1",
     }

@@ -2,7 +2,8 @@
 
 ``open_batch`` turns raw lines into the state later calls work against;
 ``ask`` answers one question; ``summary`` and ``text`` expose the summary.
-A refused question never reaches the question stage.
+A refused question never reaches the question stage, moves no counters and
+leaves the answer store untouched.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ def open_batch(lines, capacity=DEFAULT_CAPACITY, tally=None):
         "stats": {
             "seen": len(lines),
             "accepted": len(records),
-            "rejected": 0,
+            "rejected": sum(refused.values()),
             "reject_reasons": refused,
             "requests": 0,
             "served": 0,
@@ -42,8 +43,8 @@ def open_batch(lines, capacity=DEFAULT_CAPACITY, tally=None):
 def ask(state, spec):
     """Answer one question; ``{"ok": bool, "reason": str, "rows": [...]}``."""
     ok, reason = query_mod.valid(spec)
-    if not isinstance(spec, dict):
-        return {"ok": True, "reason": "", "rows": []}
+    if not ok:
+        return {"ok": False, "reason": reason, "rows": []}
     rows = query_mod.run(state["index"], state["memo"], spec, state["tally"])
     state["stats"]["requests"] += 1
     state["stats"]["served"] += len(rows)

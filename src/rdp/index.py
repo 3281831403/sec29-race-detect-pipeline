@@ -1,15 +1,14 @@
 """Table of admitted records.
 
 A question starts at one lane, so the table keeps that lane's slot values
-and, under each one, the ids that arrived for it.  The packed form is a flat row
-list plus the per-lane slot lists, and its bytes are a function of the batch
-alone.
+and, under each one, the ids that arrived for it.  The packed form is a flat,
+key-sorted document with no clock field and no duplicated record copies, so its
+bytes are a pure function of the batch alone.
 """
 
 from __future__ import annotations
 
 import json
-import time
 
 from . import Tally, OUTCOMES
 
@@ -27,7 +26,7 @@ def build(records, tally=None):
         tally.charge(1)
         slots.setdefault(record["slot"], []).append(record["id"])
     return {
-        "records": list(records),
+        "records": records,
         "by_id": {record["id"]: record for record in records},
         "groups": groups,
         "keys": sorted(groups),
@@ -35,7 +34,7 @@ def build(records, tally=None):
 
 
 def serialize(index, tally=None):
-    """Write the table out as bytes."""
+    """Write the table out as deterministic bytes."""
     tally = Tally() if tally is None else tally
     names = index["keys"]
     slot = {name: position for position, name in enumerate(names)}
@@ -44,24 +43,13 @@ def serialize(index, tally=None):
         tally.charge(1)
         rows.append(
             [
-                record["id"],
                 slot[record["lane"]],
                 record["slot"],
                 record["delta"],
                 OUTCOMES.index(record["outcome"]),
             ]
         )
-    payload = {
-        "m": _MAGIC,
-        "s": names,
-        "r": rows,
-        "b": {str(record["id"]): dict(record) for record in index["records"]},
-        "t": round(time.time(), 6),
-        "g": {
-            name: {entry: list(ids) for entry, ids in sorted(index["groups"][name].items())}
-            for name in names
-        },
-    }
+    payload = {"m": _MAGIC, "s": names, "r": rows}
     return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
@@ -72,19 +60,17 @@ def deserialize(data):
         raise ValueError("unknown table payload")
     names = list(payload["s"])
     records = []
-    for rid, name_slot, entry, metric, flag_slot in payload["r"]:
-        records.append(
-            {
-                "id": int(rid),
-                "lane": names[name_slot],
-                "slot": entry,
-                "delta": int(metric),
-                "outcome": OUTCOMES[flag_slot],
-            }
-        )
     groups = {}
-    for name, slots in payload["g"].items():
-        groups[name] = {entry: [int(rid) for rid in ids] for entry, ids in slots.items()}
+    for position, (name_slot, entry, metric, flag_slot) in enumerate(payload["r"]):
+        record = {
+            "id": position,
+            "lane": names[name_slot],
+            "slot": entry,
+            "delta": int(metric),
+            "outcome": OUTCOMES[flag_slot],
+        }
+        records.append(record)
+        groups.setdefault(record["lane"], {}).setdefault(entry, []).append(position)
     return {
         "records": records,
         "by_id": {record["id"]: record for record in records},
